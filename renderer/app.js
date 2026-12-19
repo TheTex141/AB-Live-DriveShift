@@ -223,27 +223,22 @@ const drawPaneSafe = s => { if (panes.a && panes.b) { drawPane('a'); drawPane('b
 panes.a = fresh(); panes.b = fresh(); drawPane('a'); drawPane('b');
 restore().then(() => { if (!hasClient) log('info', 'Connect an account to start. The first time, DriveShift walks you through a one-off Google setup.'); });
 
-// ---------- updates ----------
-let upd = null;
-async function checkUpdates(manual) {
-  if (manual) log('info', 'Checking for updates…');
-  try {
-    upd = await ds.checkUpdate();
-    if (!upd.newer) { if (manual) log('ok', `You're on the latest version (${upd.current})`); return; }
-    $('#tVer').textContent = upd.latest;
-    $('#tMsg').textContent = `You have ${upd.current}.${upd.asset ? ` The download is ${size(upd.asset.size)}.` : ''} Your accounts stay connected, but macOS may ask for your Mac password once to unlock them.`;
-    $('#toast').hidden = false;
-  } catch (e) { if (manual) log('err', `Couldn't check for updates: ${e.message}`); }
+// ---------- updates (automatic: see src/autoupdate.js) ----------
+let upd = { state: 'idle' }, hideUpd = '';
+function drawUpdate(u) {
+  if (u) upd = u; const ready = upd.state === 'ready';
+  $('#toast').hidden = !(ready || upd.state === 'manual') || hideUpd === upd.version;
+  $('#tVer').textContent = upd.version || ''; $('#tGo').textContent = ready ? 'Restart now' : 'Open download page';
+  $('#tMsg').textContent = ready ? 'It installs when you close the app, or you can restart now. Your accounts stay connected, but macOS may ask for your Mac password once to unlock them.' : upd.why || '';
 }
-ds.on('update', p => { $('#tBar').style.width = (p.total ? 100 * p.got / p.total : 0) + '%'; $('#tMsg').textContent = `${size(p.got)} of ${size(p.total)}`; });
-$('#verBtn').onclick = () => checkUpdates(true);
-$('#tLater').onclick = () => { $('#toast').hidden = true; };
-$('#tNotes').onclick = () => ds.open(upd.url);
-$('#tGo').onclick = async () => {
-  if (running) { $('#tMsg').textContent = 'Wait for the transfer to finish, or stop it, then update.'; return; }
-  $('#tGo').disabled = true; $('#tBarWrap').hidden = false;
-  try { const r = await ds.installUpdate(); $('#tMsg').textContent = r.mode === 'restart' ? 'Installing. DriveShift will reopen in a moment.' : 'Move DriveShift to Applications, then finish the update from the window that opened.'; if (r.mode !== 'restart') $('#tGo').disabled = false; }
-  catch (e) { $('#tMsg').textContent = e.message; $('#tGo').disabled = false; $('#tBarWrap').hidden = true; }
+ds.on('update', drawUpdate);
+$('#verBtn').onclick = async () => {
+  log('info', 'Checking for updates…'); hideUpd = '';
+  const u = await ds.checkUpdate(); drawUpdate(u);
+  log(u.state === 'error' ? 'err' : 'ok', { latest: `You're on the latest version (${u.current})`, ready: `Version ${u.version} is ready to install`, manual: `Version ${u.version} is available. ${u.why}`, error: u.error }[u.state] || 'Still checking');
 };
+$('#tLater').onclick = () => { hideUpd = upd.version; drawUpdate(); };
+$('#tNotes').onclick = () => ds.open(upd.url);
+$('#tGo').onclick = async () => { if (upd.state === 'manual') return ds.open(upd.url); try { await ds.installUpdate(); } catch (e) { $('#tMsg').textContent = e.message; } };
 ds.version().then(v => { $('#verBtn').textContent = 'v' + v; $('#verBtn').title = 'Check for updates'; $('#verBtn').setAttribute('aria-label', `Version ${v}. Check for updates`); });
-setTimeout(() => checkUpdates(false), 3000);
+ds.updateState().then(drawUpdate);

@@ -1,7 +1,7 @@
 # AB LIVE DriveShift
 Two-pane app that copies files between two Google Drive accounts.
 
-**Download:** [latest release](https://github.com/TheTex141/AB-Live-DriveShift/releases/latest). The app checks for updates when it opens, and you can press the version number to check by hand.
+**Download:** [latest release](https://github.com/TheTex141/AB-Live-DriveShift/releases/latest). The app updates itself: it checks when it opens and every 4 hours, downloads in the background, and installs when you close it or press **Restart now**. It never restarts on its own or during a transfer. Press the version number to check by hand.
 
 - `npm install && npm start` runs it. `npm test` runs the tests against a simulated Google Drive.
 - Every push to `main` builds the Mac and Windows installers. Raise `version` in package.json to publish a new release.

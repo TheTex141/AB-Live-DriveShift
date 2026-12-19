@@ -1,11 +1,12 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, powerSaveBlocker, net } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, powerSaveBlocker, powerMonitor, net } = require('electron');
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
 const { Drive, signIn, parseClient, FOLDER } = require('./src/google');
 const { scan, Job, removeShare, reportCsv } = require('./src/transfer');
 const updater = require('./src/updater');
+const autoUpdate = require('./src/autoupdate');
 
 const mock = !app.isPackaged && process.env.DRIVESHIFT_MOCK;   // tests only
 if (mock && process.env.DRIVESHIFT_DATA) app.setPath('userData', process.env.DRIVESHIFT_DATA);
@@ -17,11 +18,16 @@ const EP = {
 const openUrl = u => (mock ? fetch(u).catch(() => {}) : shell.openExternal(u));
 if (!app.requestSingleInstanceLock()) app.quit();
 
-let scanSeq = 0, updating = false, latest = null;
+let scanSeq = 0, updating = false;
 let win, job = null, plan = null, signing = null, last = null, quitting = false;
 const acc = { a: null, b: null };
 const send = (ch, d) => { if (win && !win.isDestroyed()) win.webContents.send(ch, d); };
 const file = n => path.join(app.getPath('userData'), n);
+
+const updates = autoUpdate({
+  updater, app, net, powerMonitor, send: st => send('update', st), enabled: () => true, fetch: mock ? (u, o) => fetch(mock + '/release', o) : null,
+  busy: () => (job ? 'Wait for the transfer to finish, or stop it first' : ''), beforeQuit: () => { updating = true; }
+});
 
 // ---------- saved state. The sign-ins are only ever written encrypted (Keychain / Windows DPAPI). ----------
 let vault = { client: null, tokens: {} };
@@ -148,22 +154,9 @@ const handlers = {
   },
   // ---------- updates (same GitHub Releases updater as RouteBridge) ----------
   version: () => app.getVersion(),
-  async checkUpdate() { return (latest = await updater.checkLatest(mock ? (u, o) => fetch(mock + '/release', o) : (u, o) => net.fetch(u, o), app.getVersion())); },
-  async installUpdate() {
-    idle();
-    if (!latest || !latest.newer) throw new Error('Already on the latest version');
-    if (!latest.asset) { shell.openExternal(latest.url); throw new Error('There\'s no download for this computer in the release, so the release page has been opened instead'); }
-    updating = true;
-    try {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'driveshift-'));
-      const dest = path.join(dir, latest.asset.name.replace(/[^\w.\-]+/g, '_'));
-      await updater.download((u, o) => net.fetch(u, o), latest.asset.url, dest, p => send('update', p));
-      const r = updater.install(dest, app, latest.flavour);
-      if (r.mode === 'restart') setTimeout(() => app.quit(), 400);
-      else { shell.openPath(dest); updating = false; }
-      return r;
-    } catch (e) { updating = false; throw e; }
-  },
+  checkUpdate: () => updates.check(),
+  updateState: () => updates.state(),
+  installUpdate: () => updates.install(),
   open(url) { if (/^https:\/\/((console\.cloud|drive)\.google\.com|github\.com\/TheTex141)\//.test(String(url))) return openUrl(url); }
 };
 // Errors are returned rather than thrown so the window shows the plain message, not Electron's wrapper.

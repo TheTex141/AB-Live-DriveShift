@@ -1,7 +1,7 @@
 {
   "name": "ablive-driveshift",
   "productName": "AB LIVE DriveShift",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Two-pane transfer between two Google Drive accounts",
   "author": "AB LIVE",
   "main": "main.js",

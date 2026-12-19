@@ -45,7 +45,7 @@ async function checkLatest(fetchFn, current) {
     current, latest: String(rel.tag_name || '').replace(/^v/i, ''),
     newer: isNewer(current, rel.tag_name),
     notes: rel.body || '', url: rel.html_url, published: rel.published_at,
-    asset: asset ? { name: asset.name, url: asset.browser_download_url, size: asset.size } : null,
+    asset: asset ? { name: asset.name, url: asset.browser_download_url, size: asset.size, sha256: (String(asset.digest || '').match(/^sha256:([0-9a-f]{64})$/i) || [])[1] || null } : null,
     flavour: fl
   };
 }
@@ -76,8 +76,23 @@ async function download(fetchFn, url, dest, onProgress) {
 
 function shq(s) { return `'${String(s).replace(/'/g, `'\\''`)}'`; }
 
+function verify(file, asset) {                       // right size, and the same SHA-256 GitHub published
+  if (!fs.existsSync(file) || fs.statSync(file).size !== asset.size) return false;
+  if (!asset.sha256) return true;
+  const h = require('crypto').createHash('sha256'), fd = fs.openSync(file, 'r'), b = Buffer.alloc(4 << 20); let n;
+  try { while ((n = fs.readSync(fd, b, 0, b.length, null)) > 0) h.update(b.subarray(0, n)); } finally { fs.closeSync(fd); }
+  return h.digest('hex') === asset.sha256.toLowerCase();
+}
+// null when this copy can replace itself, otherwise the reason it can't
+function blocked(app, fl) {
+  const writable = (d) => { try { fs.accessSync(d, fs.constants.W_OK); return true; } catch { return false; } };
+  if (fl === 'mac') { const b = path.resolve(app.getPath('exe'), '..', '..', '..'); return b.endsWith('.app') && !/AppTranslocation|^\/Volumes\//.test(b) && writable(path.dirname(b)) ? null : 'Move AB LIVE DriveShift to your Applications folder so it can update itself.'; }
+  if (fl === 'win-portable') return writable(path.dirname(process.env.PORTABLE_EXECUTABLE_FILE)) ? null : 'Move the portable app to a folder it can write to so it can update itself.';
+  return fl === 'win' ? null : 'This copy can\u2019t update itself.';
+}
+
 // Returns { mode: 'restart' } if the app should quit now, or { mode: 'manual', file } if the user must finish it.
-function install(file, app, fl) {
+function install(file, app, fl, relaunch = true) {
   if (fl === 'mac') {
     const bundle = path.resolve(app.getPath('exe'), '..', '..', '..');
     const parent = path.dirname(bundle);
@@ -95,16 +110,21 @@ for i in $(seq 1 120); do kill -0 $PID 2>/dev/null || break; sleep 0.5; done
 MNT=$(mktemp -d /tmp/driveshift.XXXXXX)
 if ! hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$MNT" "$DMG"; then open "$DMG"; exit 1; fi
 SRC=$(ls -d "$MNT"/*.app | head -1)
-rm -rf "$APP.old"
-if mv "$APP" "$APP.old" && ditto "$SRC" "$APP"; then
-  rm -rf "$APP.old"
-else
-  rm -rf "$APP"; mv "$APP.old" "$APP"
+# copy the new version alongside first, so the working app is only swapped out once the new one is complete
+rm -rf "$APP.old" "$APP.new"
+if ditto "$SRC" "$APP.new" && mv "$APP" "$APP.old"; then
+  if mv "$APP.new" "$APP"; then
+    rm -rf "$APP.old"
+    # follow the app's own name if it has changed since this copy was installed
+    NEWNAME="$(dirname "$APP")/$(basename "$SRC")"
+    if [ ! -e "$NEWNAME" ] && mv "$APP" "$NEWNAME"; then APP="$NEWNAME"; fi
+  else mv "$APP.old" "$APP"; fi
 fi
+rm -rf "$APP.new"
 xattr -cr "$APP" 2>/dev/null
 hdiutil detach "$MNT" -quiet || hdiutil detach "$MNT" -force -quiet
 rm -f "$DMG"
-open "$APP"
+${relaunch ? 'open "$APP"' : ':'}
 rm -f "$0"
 `, { mode: 0o755 });
     spawn('/bin/bash', [script], { detached: true, stdio: 'ignore' }).unref();
@@ -112,7 +132,7 @@ rm -f "$0"
   }
   if (fl === 'win') {
     // electron-builder NSIS: /S = silent, --force-run = relaunch when done
-    spawn(file, ['/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
+    spawn(file, relaunch ? ['/S', '--force-run'] : ['/S'], { detached: true, stdio: 'ignore' }).unref();
     return { mode: 'restart' };
   }
   if (fl === 'win-portable') {
@@ -123,7 +143,7 @@ rm -f "$0"
       ':wait',
       `copy /y "${file}" "${target}" >nul 2>&1 || (timeout /t 1 /nobreak >nul & goto wait)`,
       `del "${file}" >nul 2>&1`,
-      `start "" "${target}"`,
+      relaunch ? `start "" "${target}"` : 'rem',
       'del "%~f0"'
     ].join('\r\n'));
     spawn('cmd.exe', ['/c', script], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
@@ -132,4 +152,4 @@ rm -f "$0"
   return { mode: 'manual', file };
 }
 
-module.exports = { REPO, isNewer, parseVer, flavour, pickAsset, checkLatest, download, install };
+module.exports = { REPO, isNewer, parseVer, flavour, pickAsset, checkLatest, download, verify, blocked, install };

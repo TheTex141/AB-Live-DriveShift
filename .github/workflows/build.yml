@@ -52,6 +52,11 @@ jobs:
         env:
           CSC_LINK: ${{ secrets.WIN_CERT_PFX }}
           CSC_KEY_PASSWORD: ${{ secrets.WIN_CERT_PASSWORD }}
+      # Install the last release, then update it with what was just built. Nothing is published unless this works.
+      - name: Perform a real update
+        run: node test/update.js src/updater.js
+        env: { GH_TOKEN: '${{ github.token }}' }
+        timeout-minutes: 15
       - uses: actions/upload-artifact@v4
         with:
           name: DriveShift-${{ runner.os }}
