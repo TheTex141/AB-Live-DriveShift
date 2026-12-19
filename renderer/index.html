@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:">
+<title>AB LIVE DriveShift</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="wordmark">
+      <div class="wm-top"><span>AB</span><span class="wm-live">LIVE</span></div>
+      <div class="wm-tag">Live Broadcast Production</div>
+    </div>
+    <div class="appname"><b>DriveShift</b><span>Google Drive to Google Drive</span></div>
+  </div>
+  <div class="hbtns"><button class="btn sm" id="verBtn">Updates</button><button class="btn sm" id="setupBtn">Google setup</button></div>
+</header>
+<main>
+  <section class="pane" data-side="a" aria-label="Left account"></section>
+  <div class="mid">
+    <button class="btn take" id="toB" disabled aria-label="Copy selected to the right"><span>Copy</span><b>→</b></button>
+    <button class="btn" id="toA" disabled aria-label="Copy selected to the left"><b>←</b><span>Copy</span></button>
+  </div>
+  <section class="pane" data-side="b" aria-label="Right account"></section>
+</main>
+<footer class="logbar">
+  <div class="prog" id="prog" hidden>
+    <div class="pline"><span class="pst" id="pState"></span><span class="pn mono" id="pNums"></span>
+      <span class="pacts"><button class="btn xs" id="resume" hidden>Try now</button><button class="btn xs" id="stop">Stop</button><button class="btn xs" id="issues" hidden></button><button class="btn xs" id="report" hidden>Save report</button></span></div>
+    <div class="bar"><i id="pBar"></i></div>
+    <div class="pnow mono" id="pNow"></div>
+  </div>
+  <div class="log" id="log" role="log"></div>
+</footer>
+<div class="toast" id="toast" role="status" hidden>
+  <div class="eyebrow">Update available</div>
+  <div class="tt">DriveShift <span id="tVer"></span></div>
+  <div class="bar" id="tBarWrap" hidden><i id="tBar"></i></div>
+  <p class="hint" id="tMsg"></p>
+  <div class="tbtns"><button class="btn sm primary" id="tGo">Update and restart</button><button class="btn sm" id="tNotes">Release notes</button><button class="btn sm" id="tLater">Later</button></div>
+</div>
+<div class="modal" id="modal" hidden><div class="mbox" role="dialog" aria-modal="true" id="mbox"></div></div>
+<script src="app.js"></script>
+</body>
+</html>

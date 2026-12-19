@@ -1,0 +1,98 @@
+name: Build DriveShift
+# Builds a universal macOS .dmg (Apple Silicon + Intel in one) and the Windows installer + portable .exe.
+# Every push to main builds. If package.json has a version with no release yet,
+# the installers are published as a GitHub Release tagged v<version>.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      # Signing turns on automatically once these repo secrets exist (see SIGNING.md)
+      MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
+      WIN_CERT_PFX: ${{ secrets.WIN_CERT_PFX }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install
+      - run: npm test
+
+      - name: Build macOS (unsigned)
+        if: runner.os == 'macOS' && env.MAC_CERT_P12 == ''
+        run: npm run dist:mac
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+      - name: Build macOS (signed + notarised)
+        if: runner.os == 'macOS' && env.MAC_CERT_P12 != ''
+        run: npm run dist:mac
+        env:
+          CSC_LINK: ${{ secrets.MAC_CERT_P12 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+      - name: Build Windows (unsigned)
+        if: runner.os == 'Windows' && env.WIN_CERT_PFX == ''
+        run: npm run dist:win
+      - name: Build Windows (signed)
+        if: runner.os == 'Windows' && env.WIN_CERT_PFX != ''
+        run: npm run dist:win
+        env:
+          CSC_LINK: ${{ secrets.WIN_CERT_PFX }}
+          CSC_KEY_PASSWORD: ${{ secrets.WIN_CERT_PASSWORD }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DriveShift-${{ runner.os }}
+          path: |
+            dist/*.dmg
+            dist/*.exe
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Work out version
+        id: v
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          V="v$(node -p "require('./package.json').version")"
+          echo "tag=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "$V" >/dev/null 2>&1; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
+          echo "Version $V"
+      - uses: actions/download-artifact@v4
+        if: steps.v.outputs.exists == 'false'
+        with: { path: out, merge-multiple: true }
+      - uses: softprops/action-gh-release@v2
+        if: steps.v.outputs.exists == 'false'
+        with:
+          tag_name: ${{ steps.v.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: AB LIVE DriveShift ${{ steps.v.outputs.tag }}
+          files: out/*
+          generate_release_notes: true
+          body: |
+            ## Download
+            | Platform | File |
+            |---|---|
+            | Mac — any (Apple Silicon or Intel) | `…-mac-universal.dmg` |
+            | Windows — installer | `…-win-x64.exe` |
+            | Windows — portable (no install) | `…-win-portable.exe` |
+
+            **If this build isn't signed yet:**
+            - **Chrome** – Downloads → click the file → **Keep**.
+            - **Mac** – open it once, click Done, then System Settings → Privacy & Security → **Open Anyway**. Or run `xattr -cr "/Applications/AB LIVE DriveShift.app"` in Terminal.
+            - **Windows** – SmartScreen → **More info → Run anyway**.
